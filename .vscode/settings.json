@@ -1,10 +1,9 @@
 {
   "editor.formatOnSave": true,
-  "prettier.singleQuote": true,
-  "prettier.printWidth": 300,
-  "prettier.disableLanguages": [
-    "markdown"
-  ],
+  "editor.defaultFormatter": "oxc.oxc-vscode",
+  "[markdown]": {
+    "editor.formatOnSave": false
+  },
   "files.eol": "\n",
   "explorer.confirmDragAndDrop": false,
   "git.enableSmartCommit": true,
@@ -13,6 +12,5 @@
   "javascript.updateImportsOnFileMove.enabled": "always",
   "typescript.preferences.quoteStyle": "single",
   "window.zoomLevel": 0,
-  "terminal.integrated.scrollback": 20000,
-  "typescript.tsdk": "node_modules\\typescript\\lib"
+  "terminal.integrated.scrollback": 20000
 }

@@ -4,7 +4,7 @@ import { EventSubWsListener } from '@twurple/eventsub-ws';
 import fs from 'fs';
 import { rawDataSymbol } from '@twurple/common';
 import axios from 'axios';
-import config from './config';
+import config from './config.js';
 
 const main = async () => {
   /** userIdごとに最新1個のチャットだけ保持する */
@@ -104,4 +104,4 @@ const main = async () => {
   console.log('listened...');
 };
 
-main();
+void main();

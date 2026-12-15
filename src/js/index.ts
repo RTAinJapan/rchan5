@@ -104,4 +104,4 @@ const main = async () => {
   console.log('listened...');
 };
 
-main();
+void main();

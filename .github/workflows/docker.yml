@@ -3,7 +3,8 @@ name: Release
 # 以下のどちらかで実行
 # - semver のタグ (1.2.3 / v1.2.3) を push したとき
 # - workflow_dispatch でバージョンを入力したとき (タグを作成する)
-# GitHub Release を作成し、Docker イメージを ghcr.io に push する
+# GitHub Release を作成し、Docker イメージ (amd64/arm64) を ghcr.io に push する
+# 同じバージョンの Release が既に存在する場合はエラーとする
 on:
   push:
     tags:
@@ -69,8 +70,8 @@ jobs:
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "Release $TAG は既に存在するため作成をスキップします"
-            exit 0
+            echo "::error::Release $TAG は既に存在します。再実行する場合は Release を削除してください"
+            exit 1
           fi
           args=(--title "$TAG" --generate-notes)
           if [ "$PRERELEASE" = "true" ]; then
@@ -112,6 +113,11 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.version }},enable=${{ needs.release.outputs.prerelease == 'false' }}
             type=semver,pattern={{major}},value=${{ needs.release.outputs.version }},enable=${{ needs.release.outputs.prerelease == 'false' && !startsWith(needs.release.outputs.version, '0.') }}
             type=raw,value=latest,enable=${{ needs.release.outputs.prerelease == 'false' }}
+      # arm64 をビルドするためのエミュレーションと buildx
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
       # see: https://github.com/docker/login-action#github-container-registry
       - name: Log in to the Container registry
         uses: docker/login-action@v4
@@ -126,6 +132,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

@@ -3,10 +3,10 @@ config
 data
 node_modules
 npm-debug.log
-.eslintrc.json
+.oxlintrc.json
 .gitignore
 .gitkeep
-.prettierrc
+.oxfmtrc.json
 yarn.lock
 *.csv
 *.txt

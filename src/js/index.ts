@@ -27,18 +27,29 @@ const main = async () => {
 
   const authProvider = new RefreshingAuthProvider({ clientId: config.clientId, clientSecret: config.clientSecret });
   authProvider.onRefresh(async (userId, newTokenData) => fs.writeFileSync(TOKEN_FILE, JSON.stringify(newTokenData, null, 2)));
-  await authProvider.addUserForToken(tokenData);
+  const tokenUserId = await authProvider.addUserForToken(tokenData);
 
   const apiClient = new ApiClient({ authProvider });
-
-  const listener = new EventSubWsListener({ apiClient });
-  listener.start();
 
   const broadcaster = await apiClient.users.getUserByName(config.broadcasterUsername);
   if (!broadcaster) throw new Error(`broadcaster ${config.broadcasterUsername} is not found`);
 
   const moderator = await apiClient.users.getUserByName(config.moderatorUsername);
   if (!moderator) throw new Error(`moderator ${config.moderatorUsername} is not found`);
+
+  // トークンの持ち主がモデレーター本人でないと、EventSubの購読が全て失敗する
+  if (tokenUserId !== moderator.id) {
+    const tokenUser = await apiClient.users.getUserById(tokenUserId);
+    throw new Error(
+      `トークンのユーザーが MODERATOR_USERNAME と一致しません。` +
+        `トークン: ${tokenUser?.name ?? '不明'} (${tokenUserId}), MODERATOR_USERNAME: ${moderator.name} (${moderator.id})。` +
+        `${moderator.name} のアカウントで発行したトークンを TWITCH_INIT_ACCESS_TOKEN / TWITCH_INIT_REFRESH_TOKEN に設定し、` +
+        `${TOKEN_FILE} を削除してから再起動してください (${TOKEN_FILE} がある間は環境変数のトークンは使われません)。`,
+    );
+  }
+
+  const listener = new EventSubWsListener({ apiClient });
+  listener.start();
 
   // scope
   // https://dev.twitch.tv/docs/authentication/scopes/

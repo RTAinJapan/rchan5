@@ -17,6 +17,8 @@ TWITCH_MODERATE_LOG_POSTGREST=PostgREST Endpoint URL
 - INIT系トークンについて
   - `GET https://id.twitch.tv/oauth2/authorize?xxxx` でブラウザ経由で認証
   - `POST https://id.twitch.tv/oauth2/token?client_id=xxxx&xxx...` でAPI経由で初期値のトークンを取得。以降はリフレッシュされる。
+  - `MODERATOR_USERNAME` のアカウントで認証すること。別アカウントのトークンだと起動時にエラーで終了する。
+  - 取得したトークンは `data/tokens.json` に保存され、以降はこちらが環境変数より優先される。トークンを設定し直すときは `data/tokens.json` を削除する。
 
 ## 実行
 

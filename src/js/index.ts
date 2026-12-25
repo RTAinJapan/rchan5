@@ -6,6 +6,15 @@ import { rawDataSymbol } from '@twurple/common';
 import axios from 'axios';
 import config from './config.js';
 
+/** 停止時に送信中の記録を待つ上限（ミリ秒）。docker stop が SIGKILL を送るまでの既定 10 秒より短くする */
+const SHUTDOWN_TIMEOUT = 8 * 1000;
+
+/** 停止処理に入ったか */
+let isShuttingDown = false;
+
+/** 送信中の記録リクエスト */
+const pendingRecords = new Set<Promise<unknown>>();
+
 const main = async () => {
   /** userIdごとに最新1個のチャットだけ保持する */
   const chatLog = new Map<string, string>();
@@ -27,18 +36,29 @@ const main = async () => {
 
   const authProvider = new RefreshingAuthProvider({ clientId: config.clientId, clientSecret: config.clientSecret });
   authProvider.onRefresh(async (userId, newTokenData) => fs.writeFileSync(TOKEN_FILE, JSON.stringify(newTokenData, null, 2)));
-  await authProvider.addUserForToken(tokenData);
+  const tokenUserId = await authProvider.addUserForToken(tokenData);
 
   const apiClient = new ApiClient({ authProvider });
-
-  const listener = new EventSubWsListener({ apiClient });
-  listener.start();
 
   const broadcaster = await apiClient.users.getUserByName(config.broadcasterUsername);
   if (!broadcaster) throw new Error(`broadcaster ${config.broadcasterUsername} is not found`);
 
   const moderator = await apiClient.users.getUserByName(config.moderatorUsername);
   if (!moderator) throw new Error(`moderator ${config.moderatorUsername} is not found`);
+
+  // トークンの持ち主がモデレーター本人でないと、EventSubの購読が全て失敗する
+  if (tokenUserId !== moderator.id) {
+    const tokenUser = await apiClient.users.getUserById(tokenUserId);
+    throw new Error(
+      `トークンのユーザーが MODERATOR_USERNAME と一致しません。` +
+        `トークン: ${tokenUser?.name ?? '不明'} (${tokenUserId}), MODERATOR_USERNAME: ${moderator.name} (${moderator.id})。` +
+        `${moderator.name} のアカウントで発行したトークンを TWITCH_INIT_ACCESS_TOKEN / TWITCH_INIT_REFRESH_TOKEN に設定し、` +
+        `${TOKEN_FILE} を削除してから再起動してください (${TOKEN_FILE} がある間は環境変数のトークンは使われません)。`,
+    );
+  }
+
+  const listener = new EventSubWsListener({ apiClient });
+  listener.start();
 
   // scope
   // https://dev.twitch.tv/docs/authentication/scopes/
@@ -48,6 +68,8 @@ const main = async () => {
   // https://dev.twitch.tv/docs/eventsub/eventsub-subscription-types/#channelmoderate
   // v1からv2でscopeにmoderator:read:warningsが増えてるのに注意
   listener.onChannelModerate(broadcaster.id, moderator.id, async (e) => {
+    // 停止処理に入ったら新しい記録は始めない
+    if (isShuttingDown) return;
     console.log('-------------onChannelModerate----------------------');
     const moderatorName = e.moderatorName;
     const action = e.moderationAction;
@@ -69,7 +91,13 @@ const main = async () => {
       last_message: message,
       moderate_target: JSON.stringify(actionData),
     };
-    await axios.post(`${config.moderateLogEndpoint}/moderate`, body);
+    const record = axios.post(`${config.moderateLogEndpoint}/moderate`, body);
+    pendingRecords.add(record);
+    try {
+      await record;
+    } finally {
+      pendingRecords.delete(record);
+    }
   });
 
   // https://twurple.js.org/reference/eventsub-base/classes/EventSubChannelChatMessageEvent.html
@@ -104,4 +132,26 @@ const main = async () => {
   console.log('listened...');
 };
 
+/**
+ * SIGTERM（docker stop）/ SIGINT（Ctrl+C）で正常終了する。
+ * 送信中の記録があれば完了を待つ
+ */
+const shutdown = async (signal: NodeJS.Signals) => {
+  // npm 経由の Ctrl+C では同じシグナルが 2 回届くことがある
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`${signal} を受信したので停止する`);
+
+  setTimeout(() => {
+    console.error('送信中の記録が終わらないので強制終了する');
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT);
+
+  await Promise.all(pendingRecords);
+  console.log('停止完了');
+  process.exit(0);
+};
+
+process.on('SIGTERM', (signal) => void shutdown(signal));
+process.on('SIGINT', (signal) => void shutdown(signal));
 void main();

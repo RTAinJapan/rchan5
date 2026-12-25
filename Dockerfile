@@ -12,4 +12,5 @@ COPY . .
 RUN npm run build
 
 # Run app
-CMD [ "npm", "run", "start" ]
+# npm を挟むと停止時に npm がエラーログを出すため、node を直接起動してシグナルを受け取る
+CMD [ "node", "build/js/index.js" ]
